@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>成語填字遊戲 - 師生雙模式(黃金比例版)</title>
+<style>
+    body {
+        font-family: "Microsoft JhengHei", sans-serif;
+        background-color: #f0f4f8;
+        margin: 0;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        min-height: 100vh;
+        overflow: hidden; /* 防止整個網頁出現滾動條 */
+    }
+    
+    .screen {
+        background-color: #ffffff;
+        padding: 20px 30px;
+        border-radius: 12px;
+        box-shadow: 0 8px 20px rgba(0,0,0,0.1);
+        max-width: 650px;
+        width: 90%;
+        text-align: center;
+        position: relative;
+        display: none;
+        box-sizing: border-box;
+    }
+    .screen.active { display: block; }
+
+    /* 特別針對遊戲畫面的 Flexbox 滿版鎖定排版 */
+    #screen-game.active {
+        display: flex;
+        flex-direction: column;
+        height: 95vh; /* 鎖定螢幕高度的 95% */
+        max-width: 800px;
+    }
+
+    /* 首頁樣式 */
+    h1 { color: #2c3e50; margin-bottom: 30px; }
+    .role-btn {
+        display: inline-block; width: 40%; padding: 20px; margin: 10px;
+        font-size: 24px; font-weight: bold; color: white; border: none;
+        border-radius: 12px; cursor: pointer; transition: 0.2s;
+    }
+    .btn-student { background-color: #3498db; }
+    .btn-student:hover { background-color: #2980b9; transform: scale(1.05); }
+    .btn-teacher { background-color: #9b59b6; }
+    .btn-teacher:hover { background-color: #8e44ad; transform: scale(1.05); }
+
+    /* 老師設定面板 */
+    textarea {
+        width: 100%; height: 180px; padding: 10px; font-size: 16px;
+        border: 2px solid #bdc3c7; border-radius: 8px; resize: vertical; box-sizing: border-box;
+    }
+    .teacher-instructions {
+        text-align: left; background: #fdf2e9; padding: 15px; border-left: 5px solid #e67e22;
+        border-radius: 4px; margin-bottom: 15px; font-size: 15px; color: #d35400; line-height: 1.5;
+    }
+    .action-btn {
+        padding: 12px 20px; font-size: 16px; font-weight: bold; color: white;
+        border: none; border-radius: 8px; cursor: pointer; margin: 5px; transition: 0.2s;
+    }
+    .btn-filter { background-color: #3498db; }
+    .btn-filter:hover { background-color: #2980b9; }
+    .btn-start-custom { background-color: #27ae60; font-size: 18px; }
+    .btn-start-custom:hover { background-color: #2ecc71; }
+    .btn-back { background-color: #7f8c8d; }
+    .btn-back:hover { background-color: #95a5a6; }
+    .btn-download { background-color: #f39c12; }
+    .btn-download:hover { background-color: #d35400; }
+
+    /* 遊戲畫面 - 頂部狀態列 (不壓縮) */
+    .top-bar {
+        flex-shrink: 0; /* 確保不被壓縮 */
+        display: flex; justify-content: space-between; align-items: center;
+        margin-bottom: 15px; padding: 10px 15px; background-color: #2c3e50;
+        color: white; border-radius: 8px;
+    }
+    .hints-area { display: flex; gap: 8px; font-size: 24px; }
+    .bulb { cursor: pointer; filter: grayscale(0%); transition: transform 0.2s, filter 0.3s; }
+    .bulb:hover { transform: scale(1.15); }
+    .bulb.used { filter: grayscale(100%); opacity: 0.5; cursor: pointer; }
+    .score-area { font-size: 1.1em; font-weight: bold; letter-spacing: 1px; }
+    
+    /* 遊戲畫面 - 網格區 (佔據約 75%) */
+    .grid-wrapper {
+        flex: 3; /* 彈性比例分配 3 份 */
+        min-height: 0; /* 必須設定，讓內部滾動條生效 */
+        overflow: auto; /* 超出範圍時可上下左右滾動 */
+        padding: 15px; background-color: #ecf0f1;
+        border-radius: 8px; margin-bottom: 10px; 
+        display: flex; justify-content: center; align-items: flex-start;
+    }
+    #grid { display: grid; gap: 3px; margin: 0 auto; width: max-content; }
+    
+    .cell {
+        width: 38px; height: 38px; font-size: 20px; font-weight: bold;
+        display: flex; align-items: center; justify-content: center;
+        border-radius: 4px; box-sizing: border-box;
+    }
+    .cell.active {
+        border: 2px solid #95a5a6; background-color: #ffffff; cursor: pointer;
+        transition: all 0.2s; box-shadow: inset 0 2px 4px rgba(0,0,0,0.05);
+    }
+    .cell.empty { background-color: transparent; }
+    .cell.selected { background-color: #ffeaa7; border-color: #f39c12; box-shadow: 0 0 10px rgba(243, 156, 18, 0.6); transform: scale(1.05); z-index: 2; }
+    .cell.correct { background-color: #a8e6cf; border-color: #27ae60; color: #1a5e3a; cursor: default; }
+    .cell.prefilled { background-color: #dcedc8; border-color: #689f38; color: #33691e; cursor: default; }
+    .cell.flash-red { animation: flashRed 0.5s; color: white; }
+    
+    /* 遊戲畫面 - 選字區 (佔據約 25%) */
+    #options { 
+        flex: 1; /* 彈性比例分配 1 份 */
+        min-height: 0; /* 讓內部滾動條生效 */
+        overflow-y: auto; /* 字太多可以往下滾動 */
+        display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; 
+        align-content: flex-start; /* 讓字庫靠上排列 */
+        padding: 5px;
+    }
+    .option-btn {
+        width: 42px; height: 42px; font-size: 20px; background-color: #dfe6e9;
+        border: 2px solid #b2bec3; border-radius: 8px; cursor: pointer;
+        display: flex; align-items: center; justify-content: center; transition: 0.1s; color: #2d3436;
+    }
+    .option-btn:hover { background-color: #b2bec3; }
+    .option-btn:active { transform: scale(0.95); }
+    .option-btn.used { visibility: hidden; }
+
+    /* 提示訊息 (不壓縮) */
+    #message { 
+        flex-shrink: 0;
+        margin-top: 10px; font-size: 1.1em; font-weight: bold; color: #e74c3c; height: 1.5em; 
+    }
+
+    .floating-minus {
+        position: absolute; color: #e74c3c; font-weight: bold; font-size: 24px;
+        pointer-events: none; z-index: 100; animation: floatUp 1s ease-out forwards;
+        text-shadow: 1px 1px 2px white;
+    }
+
+    .modal-overlay {
+        display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+        background-color: rgba(0,0,0,0.6); justify-content: center; align-items: center; z-index: 10;
+    }
+    .modal-content {
+        background-color: #fff; padding: 20px; border-radius: 8px; width: 85%; max-width: 400px;
+        max-height: 80vh; overflow-y: auto; position: relative; text-align: left; line-height: 1.6;
+    }
+    .close-btn { position: absolute; top: 10px; right: 15px; font-size: 24px; cursor: pointer; color: #e74c3c; font-weight: bold; }
+    
+    .copy-btn, .restart-btn {
+        background-color: #3498db; color: white; border: none; padding: 8px 15px; border-radius: 5px;
+        cursor: pointer; font-size: 16px; margin-top: 10px; width: 100%; transition: 0.2s;
+    }
+    .copy-btn:hover { background-color: #2980b9; }
+    .restart-btn { background-color: #e67e22; margin-top: 15px;}
+    .restart-btn:hover { background-color: #d35400; }
+    .report-list { background: #f8f9fa; padding: 10px; border-radius: 5px; border: 1px solid #ddd; font-size: 0.95em; max-height: 200px; overflow-y: auto; }
+    .review-tag { font-size: 0.85em; color: #7f8c8d; border-bottom: 1px dashed #7f8c8d; margin-bottom: 10px; display: inline-block; }
+
+    @keyframes flashRed { 0%, 100% { background-color: #ffffff; border-color: #95a5a6; } 50% { background-color: #e74c3c; border-color: #c0392b; } }
+    @keyframes floatUp { 0% { opacity: 1; transform: translateY(0) scale(1); } 100% { opacity: 0; transform: translateY(-40px) scale(1.2); } }
+</style>
+</head>
+<body>
+
+<!-- 首頁：身分選擇 -->
+<div id="screen-home" class="screen active">
+    <h1>📚 成語填字遊戲</h1>
+    <p style="color:#7f8c8d; margin-bottom: 30px;">請選擇您的身分進入系統</p>
+    <button class="role-btn btn-student" onclick="startStudentMode()">🎓 我是學生<br><span style="font-size:0.5em; font-weight:normal;">(5關完美十字題庫)</span></button>
+    <button class="role-btn btn-teacher" onclick="showTeacherMode()">👩‍🏫 我是老師<br><span style="font-size:0.5em; font-weight:normal;">(匯入自訂考題)</span></button>
+</div>
+
+<!-- 老師模式：題庫輸入與高階過濾 -->
+<div id="screen-teacher" class="screen" style="max-height: 90vh; overflow-y: auto;">
+    <h2 style="color:#8e44ad; margin-top:0;">👩‍🏫 智慧題庫產生器</h2>
+    
+    <!-- 步驟 1: 輸入區 -->
+    <div id="teacher-step-1">
+        <div class="teacher-instructions">
+            <strong>💡 說明：</strong>請將包含雜亂編號的成語資料貼上。<br>
+            <strong>⚠️ 重要提醒：</strong>系統會自動尋找題庫內的「共同字」來產生十字交錯。請盡量貼上**20個以上**的成語，交錯效果會更好喔！
+        </div>
+        <textarea id="teacher-input" placeholder="請在此貼上混亂的成語資料..."></textarea>
+        <div style="margin-top: 15px;">
+            <button class="action-btn btn-back" onclick="goHome()">返回首頁</button>
+            <button class="action-btn btn-filter" onclick="formatInput()">🧹 智慧過濾與排版</button>
+        </div>
+    </div>
+
+    <!-- 步驟 2: 預覽與下載區 -->
+    <div id="teacher-step-2" style="display: none;">
+        <div class="teacher-instructions" style="background:#eafaf1; border-color:#27ae60; color:#27ae60;">
+            <strong>✅ 過濾完成！</strong> 殘餘的數字已被清除，斷行已被修復。<br>您可以在下方微調，或下載成純淨的題庫檔。
+        </div>
+        <textarea id="teacher-parsed-output" style="border-color:#27ae60; background-color:#fdfdfd;"></textarea>
+        <div style="margin-top: 15px;">
+            <button class="action-btn btn-back" onclick="resetTeacherMode()">重新輸入</button>
+            <button class="action-btn btn-download" onclick="downloadTxt()">📥 下載純文字檔</button>
+        </div>
+        <div style="margin-top: 10px;">
+            <button class="action-btn btn-start-custom" style="width: 90%;" onclick="generateAndStartGame()">✨ 確認題庫並生成遊戲</button>
+        </div>
+    </div>
+</div>
+
+<!-- 遊戲畫面 -->
+<div id="screen-game" class="screen">
+    <div class="top-bar">
+        <div class="hints-area" id="bulbs-container"></div>
+        <div class="score-area">
+            關卡: <span id="level-display">1</span>/<span id="total-level-display">5</span> | 分數: <span id="score-display">0</span>
+        </div>
+    </div>
+    
+    <!-- 網格區：佔約 75% 空間 -->
+    <div class="grid-wrapper">
+        <div id="grid"></div>
+    </div>
+    
+    <!-- 選項區：佔約 25% 空間 -->
+    <div id="options"></div>
+    
+    <div id="message">請點選上方空格，再從下方選字作答！</div>
+</div>
+
+<!-- 提示彈窗 -->
+<div id="hint-modal" class="modal-overlay">
+    <div class="modal-content">
+        <span class="close-btn" onclick="closeHintModal()">✖</span>
+        <h3 style="margin-top:0; color:#f39c12;">💡 成語提示</h3>
+        <div id="hint-text"></div>
+    </div>
+</div>
+
+<!-- 結算彈窗 -->
+<div id="report-modal" class="modal-overlay">
+    <div class="modal-content" style="text-align: center;">
+        <h2 id="report-title" style="margin-top:0;">結算報告</h2>
+        <div id="report-grade" style="font-size: 24px; font-weight: bold; margin: 10px 0;"></div>
+        <div id="report-score" style="margin-bottom: 15px;"></div>
+        
+        <div style="text-align: left; font-weight: bold; margin-bottom: 5px;">📝 需要複習的成語：</div>
+        <div class="report-list" id="report-idioms" style="text-align: left;"></div>
+        
+        <button class="copy-btn" onclick="copyReport()">📋 一鍵複製錯題與提示</button>
+        <button class="restart-btn" id="restart-btn" onclick="location.reload()">重新挑戰</button>
+    </div>
+</div>
+
+<script>
+    // ======= 音效系統 =======
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function playSound(type) {
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const now = audioCtx.currentTime;
+        if (type === 'click') playTone(600, 'sine', now, 0.05, 0.1);
+        else if (type === 'correct') { playTone(523.25, 'sine', now, 0.1, 0.1); playTone(659.25, 'sine', now + 0.1, 0.2, 0.1); }
+        else if (type === 'wrong') { playTone(150, 'sawtooth', now, 0.2, 0.1); playTone(100, 'sawtooth', now + 0.1, 0.2, 0.1); }
+        else if (type === 'hint') { playTone(880, 'sine', now, 0.1, 0.05); playTone(1108.73, 'sine', now + 0.1, 0.3, 0.05); }
+        else if (type === 'win') { playTone(523.25, 'square', now, 0.15, 0.05); playTone(659.25, 'square', now + 0.15, 0.15, 0.05); playTone(783.99, 'square', now + 0.3, 0.3, 0.05); }
+    }
+    function playTone(freq, type, time, duration, vol) {
+        const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain();
+        osc.type = type; osc.frequency.setValueAtTime(freq, time); gain.gain.setValueAtTime(vol, time);
+        gain.gain.exponentialRampToValueAtTime(0.01, time + duration);
+        osc.connect(gain); gain.connect(audioCtx.destination); osc.start(time); osc.stop(time + duration);
+    }
+
+    // ======= 學生預設題庫 =======
+    const perfectStudentLayouts = [
+        { layout: [ { w: "一心一意", r: 2, c: 2, d: "H", def: "形容心意專一，毫無他念。" }, { w: "一鳴驚人", r: 2, c: 2, d: "V", def: "比喻平時默默無聞，一旦施展才華，即刻做出驚人的成績。" }, { w: "意想不到", r: 2, c: 5, d: "V", def: "料想不到，完全沒有預料到的事情。" }, { w: "人跡罕到", r: 5, c: 2, d: "H", def: "很少有人去到的偏僻地方。" }, { w: "到處為家", r: 5, c: 5, d: "V", def: "比喻沒有固定的住所，隨遇而安。" }, { w: "四海為家", r: 8, c: 2, d: "H", def: "指志在四方，不留戀故土，或指到處流浪。" }, { w: "四通八達", r: 8, c: 2, d: "V", def: "形容交通極為便利，四面八方皆可通達。" }, { w: "達官貴人", r: 11, c: 2, d: "H", def: "地位顯赫的官員和地位尊貴的人。" }, { w: "家徒四壁", r: 8, c: 5, d: "H", def: "形容家裡極為貧窮，什麼都沒有。" }, { w: "銅牆鐵壁", r: 5, c: 8, d: "V", def: "比喻十分堅固，不可摧毀的防禦物。" } ] },
+        { layout: [ { w: "萬事如意", r: 2, c: 2, d: "V", def: "一切都符合心意，非常順利。" }, { w: "如魚得水", r: 4, c: 2, d: "H", def: "比喻得到跟自己十分投合的人或對自己很合適的環境。" }, { w: "水落石出", r: 4, c: 5, d: "V", def: "比喻事情的真相完全顯露出來。" }, { w: "破綻百出", r: 7, c: 2, d: "H", def: "比喻說話或作事漏洞很多。" }, { w: "破釜沉舟", r: 7, c: 2, d: "V", def: "比喻下定決心，不顧一切幹到底。" }, { w: "舟車勞頓", r: 10, c: 2, d: "H", def: "形容旅途疲勞困頓。" }, { w: "出人頭地", r: 7, c: 5, d: "H", def: "超越他人，顯露頭角。" }, { w: "地大物博", r: 7, c: 8, d: "V", def: "指國家疆土遼闊，資源豐富。" }, { w: "志在必得", r: 1, c: 4, d: "V", def: "立志要得到，形容決心極大。" }, { w: "志同道合", r: 1, c: 4, d: "H", def: "志向相同，意見一致。" } ] },
+        { layout: [ { w: "花花世界", r: 3, c: 3, d: "H", def: "形容繁華的、充滿誘惑的社會。" }, { w: "界限分明", r: 3, c: 6, d: "V", def: "界線劃分得很清楚。" }, { w: "明目張膽", r: 6, c: 6, d: "H", def: "形容公然做壞事，毫無顧忌。" }, { w: "膽大包天", r: 6, c: 9, d: "V", def: "形容膽子極大，膽大妄為。" }, { w: "花容月貌", r: 3, c: 3, d: "V", def: "形容女子容貌美麗。" }, { w: "郎才女貌", r: 6, c: 0, d: "H", def: "男的有才華，女的有容貌。形容男女雙方很相配。" }, { w: "郎情妾意", r: 6, c: 0, d: "V", def: "指男女雙方彼此相愛，情意深長。" }, { w: "意氣相投", r: 9, c: 0, d: "H", def: "指志趣和性格相同的人，彼此投合。" }, { w: "投筆從戎", r: 9, c: 3, d: "V", def: "指棄文就武，參加軍隊。" }, { w: "戎馬一生", r: 12, c: 3, d: "H", def: "形容一生都在從事軍事或在軍隊中度過。" } ] },
+        { layout: [ { w: "莫名其妙", r: 4, c: 4, d: "H", def: "沒有人能說出它的奧妙。表示事情很奇怪，使人不明白。" }, { w: "妙手回春", r: 4, c: 7, d: "V", def: "稱讚醫生醫術高明，能把垂危的病人治癒。" }, { w: "滿面春風", r: 7, c: 5, d: "H", def: "形容心情喜悅，滿臉笑容。" }, { w: "風和日麗", r: 7, c: 8, d: "V", def: "微風和煦，陽光明媚。" }, { w: "堂皇富麗", r: 10, c: 5, d: "H", def: "形容房屋宏偉豪華。也形容詩文詞藻華麗。" }, { w: "堂堂正正", r: 10, c: 5, d: "V", def: "形容光明正大，不偷偷摸摸。" }, { w: "邪不壓正", r: 13, c: 2, d: "H", def: "不正當的、不合理的事物，不能壓倒正當的、合理的事物。" }, { w: "邪門歪道", r: 13, c: 2, d: "V", def: "指不正當的門路或不良的風氣。" }, { w: "恰如其分", r: 2, c: 6, d: "V", def: "辦事或說話正合分寸。" }, { w: "恰到好處", r: 2, c: 6, d: "H", def: "指說話做事恰好到了最合適的地步。" } ] },
+        { layout: [ { w: "走馬看花", r: 5, c: 5, d: "H", def: "比喻粗略地觀察事物。" }, { w: "花言巧語", r: 5, c: 8, d: "V", def: "指虛假而動聽的話。" }, { w: "語重心長", r: 8, c: 8, d: "H", def: "言辭誠懇，情意深長。" }, { w: "長年累月", r: 8, c: 11, d: "V", def: "形容經過了很多年月。" }, { w: "披星戴月", r: 11, c: 8, d: "H", def: "形容早出晚歸，非常辛苦。" }, { w: "披沙揀金", r: 11, c: 8, d: "V", def: "比喻從大量事物中挑選精華。" }, { w: "一擲千金", r: 14, c: 5, d: "H", def: "形容揮霍金錢極為慷慨。" }, { w: "一石二鳥", r: 14, c: 5, d: "V", def: "比喻做一件事獲得兩個效果。" }, { w: "走馬上任", r: 5, c: 5, d: "V", def: "指官員就職。" }, { w: "新官上任", r: 8, c: 2, d: "H", def: "指剛上任的官員（常接「三把火」）。" } ] }
+    ];
+
+    let gameData = []; 
+    let currentLevel = 0;
+    let score = 0;
+    let maxPossibleScore = 0;
+    let hintedIdiomsSet = new Set();
+    let idiomErrorMap = {}; 
+    let idiomDefMap = {}; 
+    let bulbs = []; 
+    let selectedCell = null;
+    let gridState = {}; 
+    let cellsToSolve = 0;
+    let solvedCells = 0;
+
+    const gridEl = document.getElementById('grid');
+    const optionsEl = document.getElementById('options');
+    const msgEl = document.getElementById('message');
+
+    // ======= 畫面與流程切換 =======
+    function switchScreen(screenId) {
+        document.querySelectorAll('.screen').forEach(el => el.classList.remove('active'));
+        document.getElementById(screenId).classList.add('active');
+    }
+    function goHome() { switchScreen('screen-home'); }
+    
+    function showTeacherMode() { 
+        document.getElementById('teacher-input').value = "";
+        resetTeacherMode();
+        switchScreen('screen-teacher'); 
+    }
+    
+    function resetTeacherMode() {
+        document.getElementById('teacher-step-1').style.display = 'block';
+        document.getElementById('teacher-step-2').style.display = 'none';
+    }
+
+    function startStudentMode() {
+        gameData = JSON.parse(JSON.stringify(perfectStudentLayouts)); 
+        idiomDefMap = {};
+        gameData.forEach(lvl => {
+            lvl.layout.forEach(item => { idiomDefMap[item.w] = item.def; });
+        });
+        document.getElementById('total-level-display').innerText = gameData.length;
+        switchScreen('screen-game');
+        initGameVariables();
+        initLevel();
+    }
+
+    // ======= 老師模式：高階智慧文字過濾 =======
+    function formatInput() {
+        const text = document.getElementById('teacher-input').value;
+        const lines = text.split('\n');
+        let parsedList = [];
+        let currentIdiom = null;
+
+        const regexInline = /^[\d\.\(\)（）一二三四五六七八九十]*[\s、\.]*([\u4e00-\u9fa5]{3,8}\d*)[\s:：,，\-、。]+(.+)$/;
+        const regexSingle = /^[\d\.\(\)（）一二三四五六七八九十]*[\s、\.]*([\u4e00-\u9fa5]{3,8}\d*)\s*$/;
+
+        lines.forEach(line => {
+            let rawStr = line.trim();
+            if (!rawStr) return;
+
+            if (rawStr.match(/^[\d\s\-\/\.\(\)（）]+$/)) return;
+            if (rawStr.toLowerCase().match(/^page\s*\d+/)) return;
+
+            let matchInline = rawStr.match(regexInline);
+            if (matchInline) {
+                let idiom = matchInline[1].replace(/\d+$/, '').trim(); 
+                let def = matchInline[2].replace(/^[\d\.\(\)（）]+/, '').trim();
+                currentIdiom = { w: idiom, def: def };
+                parsedList.push(currentIdiom);
+                return;
+            }
+
+            let matchSingle = rawStr.match(regexSingle);
+            if (matchSingle) {
+                let idiom = matchSingle[1].replace(/\d+$/, '').trim();
+                currentIdiom = { w: idiom, def: "" };
+                parsedList.push(currentIdiom);
+                return;
+            }
+
+            if (currentIdiom) {
+                let cleanDefPart = rawStr.replace(/^[\d\.\(\)（）]+[\s、]*/, '').trim();
+                if (cleanDefPart.length > 0) {
+                    if (currentIdiom.def.length > 0) {
+                        currentIdiom.def += "，" + cleanDefPart;
+                    } else {
+                        currentIdiom.def = cleanDefPart;
+                    }
+                }
+            }
+        });
+
+        let formattedLines = [];
+        parsedList.forEach(item => {
+            if (item.w && item.def && item.def.length >= 2) {
+                let finalDef = item.def.replace(/^[:：,，\-、。\s]+/, '');
+                formattedLines.push(`${item.w}：${finalDef}`);
+            }
+        });
+
+        if (formattedLines.length < 3) {
+            alert("找不到足夠的成語！請確認內容是否包含「成語」與「解釋」。\n（如果是從 PDF 複製，請確保文字未變亂碼）");
+            return;
+        }
+
+        document.getElementById('teacher-parsed-output').value = formattedLines.join('\n');
+        document.getElementById('teacher-step-1').style.display = 'none';
+        document.getElementById('teacher-step-2').style.display = 'block';
+    }
+
+    function downloadTxt() {
+        const text = document.getElementById('teacher-parsed-output').value;
+        const fileContent = "【成語題庫與解釋】\n====================\n\n" + text;
+        const blob = new Blob([fileContent], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = '自訂成語題庫整理.txt';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    }
+
+    function generateAndStartGame() {
+        const text = document.getElementById('teacher-parsed-output').value;
+        const lines = text.split('\n');
+        let parsedWords = [];
+
+        lines.forEach(line => {
+            if(line.trim() === '') return;
+            let parts = line.split('：');
+            if(parts.length >= 2) {
+                parsedWords.push({ w: parts[0].trim(), def: parts.slice(1).join('：').trim() });
+            }
+        });
+
+        buildDynamicCrosswords(parsedWords);
+        switchScreen('screen-game');
+        initGameVariables();
+        initLevel();
+    }
+
+    // ======= 全域字元交集排版引擎 =======
+    function buildDynamicCrosswords(wordsArray) {
+        gameData = [];
+        idiomDefMap = {};
+        wordsArray.forEach(item => { idiomDefMap[item.w] = item.def; });
+
+        let unplaced = [...wordsArray];
+        unplaced.sort(() => Math.random() - 0.5); 
+
+        const WORDS_PER_LEVEL = 10;
+
+        function canPlace(gridMap, wordStr, r, c, dir) {
+            let len = wordStr.length;
+            for (let i = 0; i < len; i++) {
+                let curR = dir === 'H' ? r : r + i;
+                let curC = dir === 'H' ? c + i : c;
+                let key = `${curR},${curC}`;
+
+                if (gridMap[key] && gridMap[key] !== wordStr[i]) return false;
+                
+                if (!gridMap[key]) {
+                    if (dir === 'H') {
+                        if (gridMap[`${curR-1},${curC}`] || gridMap[`${curR+1},${curC}`]) return false;
+                    } else {
+                        if (gridMap[`${curR},${curC-1}`] || gridMap[`${curR},${curC+1}`]) return false;
+                    }
+                }
+            }
+            if (dir === 'H') {
+                if (gridMap[`${r},${c-1}`] || gridMap[`${r},${c+len}`]) return false;
+            } else {
+                if (gridMap[`${r-1},${c}`] || gridMap[`${r+len},${c}`]) return false;
+            }
+            return true;
+        }
+
+        while (unplaced.length > 0) {
+            let layout = [];
+            let gridMap = {};
+            let levelWordsCount = 0;
+
+            let first = unplaced.shift();
+            layout.push({ w: first.w, r: 10, c: 10, d: 'H', def: first.def });
+            for(let i=0; i<first.w.length; i++) gridMap[`10,${10+i}`] = first.w[i];
+            levelWordsCount++;
+
+            let stuckCounter = 0;
+            while (unplaced.length > 0 && levelWordsCount < WORDS_PER_LEVEL) {
+                let madeProgress = false;
+
+                for (let i = 0; i < unplaced.length; i++) {
+                    let wordObj = unplaced[i];
+                    let wordStr = wordObj.w;
+                    let bestPlacement = null;
+
+                    for (let cIdx = 0; cIdx < wordStr.length; cIdx++) {
+                        let char = wordStr[cIdx];
+                        for (let key in gridMap) {
+                            if (gridMap[key] === char) {
+                                let [gr, gc] = key.split(',').map(Number);
+                                
+                                if (canPlace(gridMap, wordStr, gr, gc - cIdx, 'H')) {
+                                    bestPlacement = {r: gr, c: gc - cIdx, d: 'H'};
+                                    break;
+                                }
+                                if (canPlace(gridMap, wordStr, gr - cIdx, gc, 'V')) {
+                                    bestPlacement = {r: gr - cIdx, c: gc, d: 'V'};
+                                    break;
+                                }
+                            }
+                        }
+                        if (bestPlacement) break;
+                    }
+
+                    if (bestPlacement) {
+                        layout.push({ w: wordStr, r: bestPlacement.r, c: bestPlacement.c, d: bestPlacement.d, def: wordObj.def });
+                        for(let k=0; k<wordStr.length; k++) {
+                            let curR = bestPlacement.d === 'H' ? bestPlacement.r : bestPlacement.r + k;
+                            let curC = bestPlacement.d === 'H' ? bestPlacement.c + k : bestPlacement.c;
+                            gridMap[`${curR},${curC}`] = wordStr[k];
+                        }
+                        unplaced.splice(i, 1);
+                        levelWordsCount++;
+                        madeProgress = true;
+                        stuckCounter = 0;
+                        break; 
+                    }
+                }
+
+                if (!madeProgress) {
+                    stuckCounter++;
+                    if (stuckCounter > 1) {
+                        let maxR = -Infinity;
+                        for (let key in gridMap) {
+                            let r = Number(key.split(',')[0]);
+                            if (r > maxR) maxR = r;
+                        }
+                        let fallbackR = maxR === -Infinity ? 10 : maxR + 3;
+                        let isolated = unplaced.shift();
+                        layout.push({ w: isolated.w, r: fallbackR, c: 10, d: 'H', def: isolated.def });
+                        for(let i=0; i<isolated.w.length; i++) gridMap[`${fallbackR},${10+i}`] = isolated.w[i];
+                        levelWordsCount++;
+                        stuckCounter = 0;
+                    }
+                }
+            }
+            gameData.push({ layout: layout });
+        }
+        document.getElementById('total-level-display').innerText = gameData.length;
+    }
+
+    // ======= 遊戲引擎與結算 =======
+    function initGameVariables() {
+        currentLevel = 0; score = 0; maxPossibleScore = 0;
+        hintedIdiomsSet = new Set(); idiomErrorMap = {}; 
+        document.getElementById('score-display').innerText = '0';
+    }
+
+    function initLevel() {
+        if(currentLevel >= gameData.length) {
+            showFinalReport(); return;
+        }
+
+        document.getElementById('level-display').innerText = currentLevel + 1;
+        bulbs = [ {used: false, idiomsIdx: null}, {used: false, idiomsIdx: null}, {used: false, idiomsIdx: null}, {used: false, idiomsIdx: null}, {used: false, idiomsIdx: null} ];
+        
+        selectedCell = null; gridState = {}; solvedCells = 0; cellsToSolve = 0;
+        updateBulbsUI();
+        msgEl.innerText = "請點選上方空格，再從下方選字作答！";
+        msgEl.style.color = "#2c3e50";
+
+        const layout = gameData[currentLevel].layout;
+        let minR = Infinity, maxR = -Infinity, minC = Infinity, maxC = -Infinity;
+
+        layout.forEach((item, idx) => {
+            let len = item.w.length;
+            for (let j = 0; j < len; j++) {
+                let r = item.d === "H" ? item.r : item.r + j;
+                let c = item.d === "H" ? item.c + j : item.c;
+                if (r < minR) minR = r; if (r > maxR) maxR = r;
+                if (c < minC) minC = c; if (c > maxC) maxC = c;
+                
+                let key = `${r}-${c}`;
+                if (!gridState[key]) gridState[key] = { char: item.w[j], idioms: [] };
+                if (!gridState[key].idioms.includes(idx)) gridState[key].idioms.push(idx);
+            }
+        });
+
+        let keys = Object.keys(gridState);
+        let prefillCount = Math.floor(keys.length * 0.35); 
+        let shuffledKeys = keys.sort(() => 0.5 - Math.random());
+        for (let i = 0; i < prefillCount; i++) { gridState[shuffledKeys[i]].prefilled = true; }
+
+        let gridCols = maxC - minC + 1;
+        gridEl.style.gridTemplateColumns = `repeat(${gridCols}, 38px)`;
+        gridEl.innerHTML = "";
+
+        for (let row = minR; row <= maxR; row++) {
+            for (let col = minC; col <= maxC; col++) {
+                let key = `${row}-${col}`;
+                let cellDiv = document.createElement('div');
+                cellDiv.classList.add('cell');
+                
+                if (gridState[key]) {
+                    cellDiv.classList.add('active');
+                    cellDiv.dataset.r = row; cellDiv.dataset.c = col;
+                    cellDiv.dataset.ans = gridState[key].char;
+                    cellDiv.dataset.idioms = JSON.stringify(gridState[key].idioms);
+
+                    if (gridState[key].prefilled) {
+                        cellDiv.innerText = gridState[key].char;
+                        cellDiv.classList.add('prefilled');
+                        cellDiv.dataset.solved = "true";
+                    } else {
+                        cellDiv.addEventListener('click', () => selectCell(cellDiv));
+                        cellsToSolve++;
+                    }
+                } else { cellDiv.classList.add('empty'); }
+                gridEl.appendChild(cellDiv);
+            }
+        }
+
+        maxPossibleScore += (cellsToSolve * 10);
+        optionsEl.innerHTML = "";
+        let optionChars = [];
+        keys.forEach(k => { if (!gridState[k].prefilled) optionChars.push(gridState[k].char); });
+        
+        const distractors = ["天", "大", "明", "風", "水", "人", "心", "意"];
+        optionChars = optionChars.concat(distractors.sort(() => 0.5 - Math.random()).slice(0, 4));
+        
+        optionChars.sort(() => 0.5 - Math.random()).forEach(char => {
+            let btn = document.createElement('div');
+            btn.className = 'option-btn'; btn.innerText = char;
+            btn.addEventListener('click', (e) => handleOption(btn, char, e));
+            optionsEl.appendChild(btn);
+        });
+    }
+
+    function selectCell(cellDiv) {
+        playSound('click');
+        if (cellDiv.dataset.solved === "true") return;
+        if (selectedCell) selectedCell.classList.remove('selected');
+        selectedCell = cellDiv; selectedCell.classList.add('selected');
+        msgEl.innerText = "請從下方選字作答，卡關可點左上角燈泡💡";
+        msgEl.style.color = "#34495e";
+    }
+
+    function handleOption(btn, char, event) {
+        if (!selectedCell) { msgEl.innerText = "⚠️ 請先點選上方的方格！"; msgEl.style.color = "#e74c3c"; return; }
+        if (selectedCell.dataset.solved === "true") return;
+
+        if (char === selectedCell.dataset.ans) {
+            playSound('correct');
+            selectedCell.innerText = char; selectedCell.classList.remove('selected');
+            selectedCell.classList.add('correct'); selectedCell.dataset.solved = "true";
+            btn.classList.add('used');
+            score += 10; updateScoreUI(); selectedCell = null; solvedCells++;
+
+            if (solvedCells === cellsToSolve) {
+                playSound('win');
+                setTimeout(() => { alert(`🎉 完成第 ${currentLevel + 1} 關！準備進入下一關！`); currentLevel++; initLevel(); }, 400);
+            }
+        } else {
+            playSound('wrong'); score -= 5; updateScoreUI(); showFloatingMinus(selectedCell);
+            let idiomsIdx = JSON.parse(selectedCell.dataset.idioms);
+            idiomsIdx.forEach(idx => {
+                let idiomStr = gameData[currentLevel].layout[idx].w;
+                idiomErrorMap[idiomStr] = (idiomErrorMap[idiomStr] || 0) + 1;
+            });
+            selectedCell.innerText = char; selectedCell.classList.add('flash-red');
+            msgEl.innerText = "❌ 答錯了！扣 5 分。";
+            setTimeout(() => { selectedCell.classList.remove('flash-red'); selectedCell.innerText = ""; }, 500);
+        }
+    }
+
+    function updateScoreUI() { document.getElementById('score-display').innerText = score; }
+
+    function showFloatingMinus(targetEl) {
+        let rect = targetEl.getBoundingClientRect(); let floatDiv = document.createElement('div');
+        floatDiv.className = 'floating-minus'; floatDiv.innerText = '-5';
+        floatDiv.style.left = (rect.left + window.scrollX + 5) + 'px'; floatDiv.style.top = (rect.top + window.scrollY - 10) + 'px';
+        document.body.appendChild(floatDiv); setTimeout(() => floatDiv.remove(), 1000);
+    }
+
+    function updateBulbsUI() {
+        const container = document.getElementById('bulbs-container'); container.innerHTML = "";
+        bulbs.forEach((bulb, index) => {
+            let span = document.createElement('span');
+            span.className = bulb.used ? 'bulb used' : 'bulb active';
+            span.innerText = '💡'; span.onclick = () => handleBulbClick(index);
+            container.appendChild(span);
+        });
+    }
+
+    function getMaskedIdiom(idiomIdx) {
+        let item = gameData[currentLevel].layout[idiomIdx]; let displayStr = "";
+        for (let j = 0; j < item.w.length; j++) {
+            let r = item.d === "H" ? item.r : item.r + j; let c = item.d === "H" ? item.c + j : item.c;
+            let cell = document.querySelector(`.cell[data-r='${r}'][data-c='${c}']`);
+            if (cell && cell.dataset.solved === "true") { displayStr += cell.innerText; } else { displayStr += "〇"; }
+        }
+        return displayStr;
+    }
+
+    function handleBulbClick(index) {
+        playSound('click'); let bulb = bulbs[index];
+        if (bulb.used) { showHintModal(bulb.idiomsIdx, true); return; }
+        if (!selectedCell) { alert("請先點擊你想提示的「方格」，再點選亮著的燈泡！"); return; }
+        let idiomsIdx = JSON.parse(selectedCell.dataset.idioms);
+        idiomsIdx.forEach(idx => { hintedIdiomsSet.add(gameData[currentLevel].layout[idx].w); });
+        bulb.used = true; bulb.idiomsIdx = idiomsIdx; updateBulbsUI(); showHintModal(idiomsIdx, false);
+    }
+
+    function showHintModal(idiomsIdx, isReview) {
+        let hintHtml = isReview ? `<span class="review-tag">🕒 歷史提示回顧</span><br>` : "";
+        idiomsIdx.forEach(idx => {
+            let item = gameData[currentLevel].layout[idx]; let maskedWord = getMaskedIdiom(idx); 
+            hintHtml += `<strong>【${maskedWord}】</strong><br>${item.def}<br><br>`;
+        });
+        document.getElementById('hint-text').innerHTML = hintHtml;
+        document.getElementById('hint-modal').style.display = "flex";
+        playSound('hint');
+    }
+
+    function closeHintModal() { playSound('click'); document.getElementById('hint-modal').style.display = "none"; }
+
+    function showFinalReport() {
+        playSound('win');
+        let percentage = maxPossibleScore > 0 ? (score / maxPossibleScore) : 0;
+        let grade = "C"; let isPass = false; let color = "#e74c3c"; 
+        if (percentage >= 0.8) { grade = "A"; isPass = true; color = "#27ae60"; } 
+        else if (percentage >= 0.6) { grade = "B"; color = "#f39c12"; }
+
+        document.getElementById('report-grade').innerHTML = `最終評分：<span style="color:${color}; font-size:1.5em;">${grade}</span>`;
+        document.getElementById('report-score').innerText = `總得分：${score} / 滿分：${maxPossibleScore}`;
+
+        if (!isPass) {
+            document.getElementById('report-title').innerText = "❌ 挑戰失敗";
+            document.getElementById('report-title').style.color = "#c0392b";
+            document.getElementById('restart-btn').innerText = "成績未達 A 級，請重新挑戰";
+        } else {
+            document.getElementById('report-title').innerText = "🏆 恭喜過關！";
+            document.getElementById('report-title').style.color = "#2980b9";
+            document.getElementById('restart-btn').innerText = "回首頁";
+            document.getElementById('restart-btn').onclick = function() { location.reload(); };
+        }
+
+        let reviewList = new Set();
+        hintedIdiomsSet.forEach(item => reviewList.add(item));
+        Object.keys(idiomErrorMap).forEach(key => { if (idiomErrorMap[key] >= 2) reviewList.add(key); });
+
+        let listHtml = "";
+        if (reviewList.size === 0) { listHtml = "太棒了！你沒有任何錯題或使用提示！"; } 
+        else {
+            reviewList.forEach(idiom => {
+                let errCount = idiomErrorMap[idiom] ? `(錯${idiomErrorMap[idiom]}次)` : "(曾提示)";
+                listHtml += `<div><strong>${idiom}</strong> <span style="color:#e74c3c; font-size:0.8em;">${errCount}</span>：<br><span style="color:#555;">${idiomDefMap[idiom]}</span></div><hr style="border:0; border-top:1px dashed #ccc;">`;
+            });
+        }
+        document.getElementById('report-idioms').innerHTML = listHtml;
+        document.getElementById('report-modal').style.display = "flex";
+    }
+
+    function copyReport() {
+        let textToCopy = "【成語檢定複習清單】\n\n";
+        let reviewList = new Set();
+        hintedIdiomsSet.forEach(item => reviewList.add(item));
+        Object.keys(idiomErrorMap).forEach(key => { if (idiomErrorMap[key] >= 2) reviewList.add(key); });
+
+        if (reviewList.size === 0) { textToCopy += "全部正確，無需複習！"; } 
+        else { reviewList.forEach(idiom => { textToCopy += `● ${idiom}：\n  ${idiomDefMap[idiom]}\n\n`; }); }
+        navigator.clipboard.writeText(textToCopy).then(() => { alert("✅ 錯題清單已複製到剪貼簿！可直接貼上給學生複習。"); })
+        .catch(err => { alert("複製失敗，請手動圈選文字複製。"); });
+    }
+</script>
+</body>
+</html>
